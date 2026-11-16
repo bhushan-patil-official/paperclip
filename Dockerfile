@@ -184,6 +184,11 @@ RUN echo "cli-tools-epoch: ${CLI_TOOLS_CACHE_EPOCH}" \
 COPY scripts/docker-entrypoint.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
+# Octriv: guard wrappers so agent branch names and PR titles follow the Jira-key rule (act only when AGENT_ID is set).
+COPY scripts/octriv/git-wrapper /usr/local/bin/git
+COPY scripts/octriv/gh-wrapper /usr/local/bin/gh
+RUN chmod 755 /usr/local/bin/git /usr/local/bin/gh
+
 COPY --chown=node:node --from=build /app /app
 
 COPY --from=runner-provider-pack /provider-pack /opt/paperclip-runner/provider-pack

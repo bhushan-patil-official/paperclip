@@ -1,0 +1,6 @@
+#!/bin/sh
+# Octriv agent guard for PR titles (see /opt/octriv-ops/container/shims). Acts only for agent runs (AGENT_ID set).
+if [ -n "${AGENT_ID:-}" ] && [ -f /opt/octriv/shims/shim.mjs ]; then
+  for a in "$@"; do case "$a" in create|edit) exec /usr/local/bin/node /opt/octriv/shims/shim.mjs gh "$@";; esac; done
+fi
+exec /usr/bin/gh "$@"
