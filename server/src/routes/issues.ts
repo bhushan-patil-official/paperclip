@@ -14297,7 +14297,44 @@ export function issueRoutes(
           runToStopForReassignment.agentId === req.actor.agentId &&
           runToStopForReassignment.companyId === existing.companyId &&
           runToStopForReassignment.contextSnapshot?.issueId === existing.id;
-        if (runToStopForReassignment && !isHumanSelfHandoff) {
+        // Octriv: an agent that hands its own ticket to another agent (its last action) must be allowed to FINISH its run,
+        // otherwise the run is cancelled before the CLI reports usage and every handoff run records zero tokens.
+        // A grace timer still stops the run if it has not ended on its own, so the new assignee is never blocked for long.
+        const isAgentSelfHandoff =
+          !isHumanSelfHandoff &&
+          req.actor.type === "agent" &&
+          req.actor.source === "agent_jwt" &&
+          typeof nextAssigneeAgentId === "string" &&
+          req.actor.agentId === existing.assigneeAgentId &&
+          runToStopForReassignment?.id === req.actor.runId &&
+          runToStopForReassignment.agentId === req.actor.agentId &&
+          runToStopForReassignment.companyId === existing.companyId &&
+          runToStopForReassignment.contextSnapshot?.issueId === existing.id;
+        if (runToStopForReassignment && isAgentSelfHandoff) {
+          const graceRunId = runToStopForReassignment.id;
+          const graceIssueId = existing.id;
+          const graceAgentId = existing.assigneeAgentId;
+          const graceMs = Number(process.env.PAPERCLIP_HANDOFF_RUN_GRACE_MS) || 90_000;
+          setTimeout(() => {
+            void (async () => {
+              try {
+                const run = await heartbeat.getRun(graceRunId);
+                if (!run || (run.status !== "running" && run.status !== "queued")) return;
+                const issueNow = await svc.getById(graceIssueId);
+                if (!issueNow || issueNow.assigneeAgentId === graceAgentId) return;
+                await heartbeat.cancelRun(graceRunId, "Cancelled: handoff grace period expired", {
+                  errorCode: "issue_reassigned",
+                  resultJson: { reassignmentStopConfirmed: true, handoffGraceExpired: true },
+                  eventMessage: "run cancelled after handoff grace period",
+                  eventPayload: { issueId: graceIssueId },
+                });
+              } catch (err) {
+                logger.warn({ err, runId: graceRunId }, "handoff grace cancel failed");
+              }
+            })();
+          }, graceMs).unref?.();
+        }
+        if (runToStopForReassignment && !isHumanSelfHandoff && !isAgentSelfHandoff) {
           const cancelled = await heartbeat.cancelRun(
             runToStopForReassignment.id,
             "Cancelled before issue reassignment",

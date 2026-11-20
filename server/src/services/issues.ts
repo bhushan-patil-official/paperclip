@@ -11183,12 +11183,37 @@ export function issueService(db: Db) {
           // Invalidate human direction at the common assignment boundary, including
           // plugin/service writes that do not go through HTTP run cancellation.
           // Keep the requester attribution for audit; cancellation revokes its use.
-          await tx.update(agentWakeupRequests).set({ status: "cancelled", finishedAt: new Date(), updatedAt: new Date() })
+          const cancelledUserWakes = await tx.update(agentWakeupRequests).set({ status: "cancelled", finishedAt: new Date(), updatedAt: new Date() })
             .where(and(eq(agentWakeupRequests.companyId, receiptExisting.companyId),
               eq(agentWakeupRequests.requestedByActorType, "user"),
               sql`coalesce(${agentWakeupRequests.payload}->>'issueId', ${agentWakeupRequests.payload}->>'taskId',
                 ${agentWakeupRequests.payload}->'_paperclipWakeContext'->>'issueId',
-                ${agentWakeupRequests.payload}->'_paperclipWakeContext'->>'taskId') = ${id}`));
+                ${agentWakeupRequests.payload}->'_paperclipWakeContext'->>'taskId') = ${id}`))
+            .returning({ id: agentWakeupRequests.id });
+          // Octriv fix: cancelling the wake request must also cancel the run that was queued for it and
+          // release the issue's execution lock. Otherwise the orphaned queued run keeps the lock forever and
+          // every later wake on this issue (e.g. the new assignee's) is parked in deferred_issue_execution.
+          if (cancelledUserWakes.length > 0) {
+            const orphanRuns = await tx.update(heartbeatRuns)
+              .set({
+                status: "cancelled",
+                finishedAt: new Date(),
+                error: "Wake request cancelled by an assignment change before the run started",
+                errorCode: "wake_cancelled_on_reassignment",
+                updatedAt: new Date(),
+              })
+              .where(and(
+                eq(heartbeatRuns.companyId, receiptExisting.companyId),
+                inArray(heartbeatRuns.wakeupRequestId, cancelledUserWakes.map((w: { id: string }) => w.id)),
+                inArray(heartbeatRuns.status, ["queued", "scheduled_retry"]),
+              ))
+              .returning({ id: heartbeatRuns.id });
+            if (orphanRuns.length > 0) {
+              await tx.update(issues)
+                .set({ executionRunId: null, executionAgentNameKey: null, executionLockedAt: null })
+                .where(and(eq(issues.id, id), inArray(issues.executionRunId, orphanRuns.map((r: { id: string }) => r.id))));
+            }
+          }
         }
         // Reasserting Blocked or changing its blockers is a fresh decision even
         // when the status string stays the same. Invalidate recovery's prior

@@ -3342,20 +3342,36 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
           // claimed running run. If zero rows matched, leave
           // `activeExecutionRun` populated so the defer path runs
           // normally against the now-running holder.
+          // Octriv invariant: a queued/scheduled holder whose own wake request was cancelled will never run,
+          // so it must not keep the issue's lock (it would park every later wake forever).
+          const holderWakeCancelled =
+            activeExecutionRun &&
+            activeExecutionRun.status !== "running" &&
+            activeExecutionRun.wakeupRequestId
+              ? await tx
+                  .select({ status: agentWakeupRequests.status })
+                  .from(agentWakeupRequests)
+                  .where(eq(agentWakeupRequests.id, activeExecutionRun.wakeupRequestId))
+                  .then((rows) => rows[0]?.status === "cancelled")
+              : false;
           if (
             activeExecutionRun &&
             activeExecutionRun.status !== "running" &&
-            issue.assigneeAgentId &&
-            activeExecutionRun.agentId !== issue.assigneeAgentId
+            ((issue.assigneeAgentId &&
+              activeExecutionRun.agentId !== issue.assigneeAgentId) ||
+              holderWakeCancelled)
           ) {
             const cancelled = await tx
               .update(heartbeatRuns)
               .set({
                 status: "cancelled",
                 finishedAt: new Date(),
-                error:
-                  "Execution lock released after issue reassigned to a different agent",
-                errorCode: "lock_released_on_reassignment",
+                error: holderWakeCancelled
+                  ? "Execution lock released: the holder's wake request was cancelled before it started"
+                  : "Execution lock released after issue reassigned to a different agent",
+                errorCode: holderWakeCancelled
+                  ? "lock_released_wake_cancelled"
+                  : "lock_released_on_reassignment",
                 updatedAt: new Date(),
               })
               .where(
