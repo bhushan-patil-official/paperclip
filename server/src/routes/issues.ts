@@ -14306,7 +14306,8 @@ export function issueRoutes(
           req.actor.source === "agent_jwt" &&
           typeof nextAssigneeAgentId === "string" &&
           req.actor.agentId === existing.assigneeAgentId &&
-          runToStopForReassignment?.id === req.actor.runId &&
+          runToStopForReassignment != null &&
+          runToStopForReassignment.id === req.actor.runId &&
           runToStopForReassignment.agentId === req.actor.agentId &&
           runToStopForReassignment.companyId === existing.companyId &&
           runToStopForReassignment.contextSnapshot?.issueId === existing.id;
