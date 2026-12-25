@@ -499,7 +499,7 @@ export function oauthClientIdMetadataDocument(input: {
 }): Record<string, unknown> {
   return {
     client_id: input.clientId,
-    client_name: `Paperclip (${new URL(input.redirectUri).host})`,
+    client_name: "Octriv Ops",
     client_uri: new URL("/", input.clientId).toString(),
     redirect_uris: [input.redirectUri],
     grant_types: ["authorization_code", "refresh_token"],
@@ -9988,16 +9988,9 @@ export function toolAccessService(
       input.endpoints.tokenEndpointAuthMethodsSupported,
     );
 
-    const host = new URL(input.redirectUri).host;
-    const clientNameHost = host
-      .replace(/[^A-Za-z0-9-]/g, "-")
-      .replace(/-+/g, "-")
-      .replace(/^-|-$/g, "");
     const requestedMetadata = {
-      // Some DCR servers restrict client_name to alphanumeric characters,
-      // hyphens and spaces. Keep the deployment host recognizable without
-      // sending punctuation such as dots, colons or parentheses.
-      client_name: `Paperclip ${clientNameHost}`,
+      // Octriv: fixed display name, no deployment host. Letters and spaces only, so strict DCR servers accept it.
+      client_name: "Octriv Ops",
       redirect_uris: [input.redirectUri],
       grant_types: [
         "authorization_code",
