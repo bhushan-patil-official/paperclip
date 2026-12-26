@@ -17,10 +17,16 @@ def label(ident, title):
     return f"{head} \"{(title or '')[:70]}\" {links}"
 
 problems = []
+def _level(m):
+    if m.startswith("WAITING ON YOU") or m.startswith("sweeper has not run") or "is not running" in m or "board API" in m or "almost full" in m:
+        return "critical"
+    return "warning"
+
+
 def bad(m):
     problems.append(m)
     with open(ALERTS, "a") as f: f.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} HEALTH {m}\n")
-    notify.notify("HEALTH: " + m)
+    notify.notify(m, _level(m))
 # 1 sweeper alive
 try:
     age = (time.time() - os.path.getmtime("/var/log/octriv-sweeper.log")) / 60
@@ -84,4 +90,4 @@ except Exception: pass
 now = datetime.now(timezone.utc)
 json.dump({"at": now.isoformat(), "problems": problems}, open(OUT, "w"))
 if not problems and now.hour == 8 and now.minute < 30:
-    notify.notify(f"All clear {now.strftime('%Y-%m-%d %H:%M')} UTC. Sweeper, Paperclip API, containers and disk are fine.")
+    notify.notify(f"{now.strftime('%Y-%m-%d %H:%M')} UTC. Sweeper, Paperclip API, containers and disk are fine.", "ok")

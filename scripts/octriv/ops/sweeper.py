@@ -972,7 +972,7 @@ def ci_fix_loop(state):
                     if APPLY:
                         try:
                             sys.path.insert(0, "/opt/octriv-ops"); import notify
-                            notify.notify(f"ACTION NEEDED: PR #{num} ({repo}) still has red CI after {CI_FIX_MAX} automatic fix attempts. Agents stopped. https://github.com/{GH_OWNER}/{repo}/pull/{num}")
+                            notify.notify(f"PR #{num} ({repo}) still has red CI after {CI_FIX_MAX} automatic fix attempts. Agents stopped. https://github.com/{GH_OWNER}/{repo}/pull/{num}", "critical")
                         except Exception:
                             pass
                 rec["sha"] = sha
@@ -1059,7 +1059,7 @@ def ci_report(state):
             if st == "red":
                 try:
                     sys.path.insert(0, "/opt/octriv-ops"); import notify
-                    notify.notify(f"CI is RED on {jira or ref} (PR #{num}, {repo}, {sha[:7]}): {', '.join(bad)}. Agents were given the failure text and will fix it. {url}" + (f" | https://octriv.atlassian.net/browse/{jira}" if jira else ""))
+                    notify.notify(f"CI is RED on {jira or ref} (PR #{num}, {repo}, {sha[:7]}): {', '.join(bad)}. Agents were given the failure text and will fix it. {url}" + (f" | https://octriv.atlassian.net/browse/{jira}" if jira else ""), "warning")
                 except Exception:
                     pass
             rep[key] = sha; n_done += 1
@@ -1084,7 +1084,7 @@ def repair_resume(state):
         if rec["n"] >= REPAIR_MAX:
             if not rec.get("alerted"):
                 rec["alerted"] = True
-                alert(f"{r['identifier']} ({r['agent']}) was auto-resumed {REPAIR_MAX} times and keeps hitting Paperclip's repair block. Needs a human look: {r['title']}")
+                alert(f"{r['identifier']} ({r['agent']}) was auto-resumed {REPAIR_MAX} times and keeps hitting Paperclip's repair block. Needs a human look: {r['title']}", "critical")
             continue
         rec["n"] += 1
         log(f"{'REPAIR':9} {r['identifier']} ({r['agent']}): repair-exhausted block -> resume {rec['n']}/{REPAIR_MAX}")
@@ -1092,7 +1092,7 @@ def repair_resume(state):
             try:
                 sys.path.insert(0, "/opt/octriv-ops"); import notify
                 _j = re.search(r"\[((?:CQP|TRAK|WOR)-\d+)\]", r["title"] or ""); _jk = _j.group(1) if _j else None
-                notify.notify(f"{(_jk + ' (' + r['identifier'] + ')') if _jk else r['identifier']} ({r['agent']}) was stuck on Paperclip's repair block; auto-resumed it ({rec['n']}/{REPAIR_MAX}). {r['title']} https://paperclip.octriv.com/OCTPC/issues/{r['identifier']}" + (f" | https://octriv.atlassian.net/browse/{_jk}" if _jk else ""))
+                notify.notify(f"{(_jk + ' (' + r['identifier'] + ')') if _jk else r['identifier']} ({r['agent']}) was stuck on Paperclip's repair block; auto-resumed it ({rec['n']}/{REPAIR_MAX}). {r['title']} https://paperclip.octriv.com/OCTPC/issues/{r['identifier']}" + (f" | https://octriv.atlassian.net/browse/{_jk}" if _jk else ""), "info")
             except Exception:
                 pass
         out += [{"op": "comment", "issueId": r["id"], "body": f"## Board decision (automatic, resume {rec['n']}/{REPAIR_MAX})\n\nPaperclip's disposition repair gave up on this ticket (unchanged_source_state_exhausted) and parked it as blocked for a board decision. Decision: keep going, you are still the owner. Read your last comment, do the next step it names, and end this run with a comment that names who acts next (not a silent wait). No timers or sleeps; do not run DB-backed or e2e tests locally. If you are truly blocked on someone else, say who and what you need in one comment."},
@@ -1173,7 +1173,7 @@ def ci_billing_guard(state):
     if hits:
         if not bs["active"]:
             bs["active"] = True; bs["since"] = int(time.time())
-            alert(f"CI BILLING: GitHub Actions refuses to start jobs ({', '.join(sorted({h[0] for h in hits}))}): account payment/spending limit. Agents are told not to retry.")
+            alert(f"CI BILLING: GitHub Actions refuses to start jobs ({', '.join(sorted({h[0] for h in hits}))}): account payment/spending limit. Agents are told not to retry.", "critical")
             actions.append({"op": "create_issue", "companyId": COMPANY, "assigneeUserId": owner_user, "priority": "critical", "status": "todo",
                             "idempotencyKey": f"ci-billing-{time.strftime('%Y%m%d', time.gmtime())}",
                             "title": "ACTION NEEDED (Bhushan): GitHub Actions is blocked by billing, CI cannot run",
@@ -1229,14 +1229,14 @@ def ci_billing_guard(state):
 
 
 
-def alert(msg):
+def alert(msg, level="warning"):
     try:
         with open(ALERTS, "a") as f:
             f.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} {msg}\n")
     except Exception:
         pass
     try:
-        sys.path.insert(0, "/opt/octriv-ops"); import notify; notify.notify(msg)
+        sys.path.insert(0, "/opt/octriv-ops"); import notify; notify.notify(msg, level)
     except Exception:
         pass
     log(f"ALERT     {msg}")
@@ -1278,7 +1278,7 @@ def provider_failover(state):
             e["t"] = now
         elif now - e["alerted"] > cfg["retry_after_hours"] * 3600:
             msg = f"{r['name']} cannot run: every model in the chain {chain} failed within {cfg['retry_after_hours']}h. Last model {r['model']}."
-            alert(msg)
+            alert(msg, "critical")
             actions.append({"op": "create_issue", "companyId": COMPANY, "assigneeUserId": cfg["alert_user_id"], "priority": "critical",
                             "title": f"ACTION NEEDED (Bhushan): {r['name']} cannot run on any model",
                             "description": msg + "\n\nThe sweeper tried every model in /opt/octriv-ops/provider-chain.json. Check the Cursor dashboard and status page; add a provider to the chain if needed.",
@@ -1287,7 +1287,7 @@ def provider_failover(state):
     if len(broken) >= 2:
         key = "_pf_wide"
         if now - state.get(key, 0) > cfg["retry_after_hours"] * 3600:
-            alert(f"{len(broken)} agents are failing at the same time ({', '.join(r['name'] for r in broken)}): likely a provider-wide outage")
+            alert(f"{len(broken)} agents are failing at the same time ({', '.join(r['name'] for r in broken)}): likely a provider-wide outage", "critical")
             state[key] = now
     # fail back: an agent on a fallback model with no failures for a long time returns to its original model
     for aid, e in list(pf.items()):
@@ -1522,7 +1522,7 @@ def main():
     bad = [x for x in res if x.get("error") or (x.get("http") and x["http"] >= 300)]
     log(f"DONE      {len(res)} action(s), {len(bad)} failed" + (f": {bad}" if bad else ""))
     if any(x.get("http") == 401 for x in bad):
-        alert("PAPERCLIP AUTH FAILED: board token rejected (401). Sweeper cannot write to Paperclip. Refresh it (see /opt/octriv-ops/token-watch.py).")
+        alert("PAPERCLIP AUTH FAILED: board token rejected (401). Sweeper cannot write to Paperclip. Refresh it (see /opt/octriv-ops/token-watch.py).", "critical")
     elif bad:
         alert(f"SWEEPER: {len(bad)} of {len(res)} Paperclip action(s) failed, first: {bad[0]}")
     for iid, ident, kind, why in plan[:MAX_ACTIONS]:

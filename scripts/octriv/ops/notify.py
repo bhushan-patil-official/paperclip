@@ -8,7 +8,13 @@ def _url():
             if l.startswith("SLACK_WEBHOOK_URL="): return l.split("=", 1)[1].strip().strip('"\'')
     except OSError: pass
     return ""
-def notify(msg):
+LEVELS = {"critical": (":red_circle:", "ACTION NEEDED"), "warning": (":large_orange_circle:", "Heads up"),
+          "info": (":large_blue_circle:", "FYI"), "ok": (":large_green_circle:", "All good")}
+
+
+def notify(msg, level="warning"):
+    """level: critical (red: blocking, needs a person now), warning (orange: a problem the system is handling or may need you soon),
+    info (blue: something happened, no action), ok (green: healthy / recovered)."""
     u = _url()
     if not u: return False
     try: seen = json.load(open(SEEN))
@@ -17,7 +23,7 @@ def notify(msg):
     seen = {a: t for a, t in seen.items() if now - t < WINDOW}
     if k in seen: return False
     try:
-        r = urllib.request.Request(u, data=json.dumps({"text": f":rotating_light: Paperclip ops: {msg}"}).encode(), headers={"Content-Type": "application/json"})
+        r = urllib.request.Request(u, data=json.dumps({"text": f"{LEVELS.get(level, LEVELS['warning'])[0]} *{LEVELS.get(level, LEVELS['warning'])[1]}* | {msg}"}).encode(), headers={"Content-Type": "application/json"})
         urllib.request.urlopen(r, timeout=10).read()
     except Exception: return False
     seen[k] = now
