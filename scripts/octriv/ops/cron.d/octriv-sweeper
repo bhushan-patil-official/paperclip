@@ -1,0 +1,3 @@
+# Octriv stall sweeper (PPC-38): finds stale Paperclip tickets, wakes stalled agents, closes tickets whose PR is merged.
+# Approved by Bhushan on 2026-10-27. No LLM, no cost. Log: /var/log/octriv-sweeper.log. Disable by deleting this file.
+*/10 * * * * root flock -n /var/lock/octriv-sweeper.lock /usr/bin/python3 /opt/octriv-ops/sweeper.py --apply --close-merged >/dev/null 2>&1

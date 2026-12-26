@@ -1,0 +1,2 @@
+# Daily: warn from 15 days before the Paperclip board token expires (alerts log). No LLM.
+15 7 * * * root /usr/bin/python3 /opt/octriv-ops/token-watch.py >/dev/null 2>&1

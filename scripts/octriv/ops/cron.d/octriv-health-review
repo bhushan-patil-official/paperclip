@@ -1,0 +1,2 @@
+# Permanent Paperclip health review, every 30 min. No LLM. Alerts -> log + Slack.
+*/30 * * * * root flock -n /var/lock/octriv-health.lock /usr/bin/python3 /opt/octriv-ops/health-review.py >/dev/null 2>&1
