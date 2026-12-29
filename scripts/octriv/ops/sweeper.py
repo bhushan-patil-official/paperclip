@@ -1361,7 +1361,10 @@ def main():
         if not stale:
             continue
         if len(h) >= MAX_PER_DAY:
-            plan.append((iid, r["identifier"], "escalate", f"still stale after {len(h)} automatic wake-ups today"))
+            esc = state.setdefault("_escalated", {})
+            if now - esc.get(iid, 0) > 86400:       # once a day per ticket (it used to repeat on every 10-min run)
+                esc[iid] = now
+                plan.append((iid, r["identifier"], "escalate", f"still stale after {len(h)} automatic wake-ups today"))
         elif allowed(iid, COOLDOWN_MIN * 60):
             plan.append((iid, r["identifier"], "wake", f"{r['agent']} idle on it {r['idle_min']:.0f} min, no run since the last note"))
 
@@ -1382,6 +1385,24 @@ def main():
                         {"op": "assign_user", "issueId": iid, "userId": owner_user, "status": "todo"}]
             open(ALERTS, "a").write(f"{datetime.now(timezone.utc).isoformat()} {ident} stuck {r['idle_min'] / 1440:.0f} days with {r['agent']}: moved to Bhushan\n")
         elif kind == "escalate":
+            # Paperclip parks a ticket after a cut-off run (execution_reconciliation_required) and then defers every wake-up forever.
+            # A fresh continuation ticket is not under that guard, so open one for the same agent (once per ticket per day).
+            try:
+                parked = psql(f"select 1 from agent_wakeup_requests where payload->>'issueId'='{iid}' and reason='execution_reconciliation_required' and created_at > now() - interval '3 days' limit 1")
+                cont_key = f"cont-{ident}-{datetime.now(timezone.utc).strftime('%Y%m%d')}"
+                if parked and r["status"] in ("todo", "in_progress", "in_review"):
+                    actions.append({"op": "create_issue", "companyId": COMPANY, "projectId": r["project_id"], "assigneeAgentId": r["agent_id"], "priority": "high", "idempotencyKey": cont_key,
+                                    "title": f"{(re.search(r'\[((?:CQP|TRAK|WOR)-\d+)\]', r['title'] or '') or [None, ident])[1] and '[' + (re.search(r'\[((?:CQP|TRAK|WOR)-\d+)\]', r['title'] or '') or [None, ident])[1] + ']'} Continue {ident} (parked by Paperclip after a cut-off run)",
+                                    "description": f"Continuation of {ident}, which Paperclip parked (execution_reconciliation_required) so wake-ups no longer start. Open {ident} (https://paperclip.octriv.com/OCTPC/issues/{ident}), read its last comments and plan, check the branch/PR on GitHub for what is already done, and finish ONLY the remaining steps of the workflow (push, mark the PR ready if you are the last builder, read CI with gh run list/view, hand to QA). Do not redo finished work."})
+                    log(f"{'CONTINUE':9} {ident}: parked by Paperclip -> continuation ticket for {r['agent']}")
+            except Exception as e:
+                log(f"WARN      continuation for {ident}: {str(e)[:100]}")
+            try:
+                sys.path.insert(0, "/opt/octriv-ops"); import notify
+                _m = JIRA_KEY_RE.search(r["title"] or "")
+                notify.notify(f"{(_m.group(1) + ' (' + ident + ')') if _m else ident} ({r['agent']}) is stuck: {len(history(iid))} automatic wake-ups did not start it. A continuation ticket was opened if Paperclip had parked it; otherwise please look. https://paperclip.octriv.com/OCTPC/issues/{ident}" + (f" | https://octriv.atlassian.net/browse/{_m.group(1)}" if _m else ""), "critical")
+            except Exception:
+                pass
             actions.append({"op": "comment", "issueId": iid, "body": f"ACTION NEEDED (Bhushan): automatic recovery woke {r['agent']} on this ticket {len(history(iid))} times today and it is still stalled. Please look at it (or ask Claude to). The sweeper will not touch it again today."})
             open(ALERTS, "a").write(f"{datetime.now(timezone.utc).isoformat()} {ident} still stale after repeated wake-ups ({r['agent']})\n")
         log(f"{kind.upper():9} {ident} ({r['agent']}, {r['status']}): {why}")
